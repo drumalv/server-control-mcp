@@ -1,0 +1,36 @@
+[Unit]
+Description=Server Control MCP privileged approval broker
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=server-control-mcp
+WorkingDirectory=/opt/server-control-mcp
+ExecStart=/opt/server-control-node/bin/node /opt/server-control-mcp/dist/cli.js broker
+EnvironmentFile=-/etc/server-control-mcp/broker.env
+LoadCredential=setup-token:/etc/server-control-mcp/setup-token
+Environment=SCM_SETUP_TOKEN_FILE=%d/setup-token
+RuntimeDirectory=server-control-mcp
+RuntimeDirectoryMode=0750
+StateDirectory=server-control-mcp
+StateDirectoryMode=0700
+LogsDirectory=server-control-mcp
+LogsDirectoryMode=0750
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectClock=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

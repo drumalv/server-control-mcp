@@ -1,0 +1,37 @@
+[Unit]
+Description=Server Control MCP endpoint
+After=network-online.target k3s.service server-control-broker.service
+Requires=server-control-broker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=server-control-mcp
+Group=server-control-mcp
+WorkingDirectory=/opt/server-control-mcp
+ExecStart=/opt/server-control-node/bin/node /opt/server-control-mcp/dist/cli.js mcp
+EnvironmentFile=-/etc/server-control-mcp/mcp.env
+RuntimeDirectory=server-control-mcp
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+ReadOnlyPaths=/etc/server-control-mcp
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

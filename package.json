@@ -1,0 +1,40 @@
+{
+  "name": "server-control-mcp",
+  "version": "0.1.0",
+  "description": "A private MCP server for isolated project runtimes and human-approved host administration.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "dev:mcp": "tsx src/cli.ts mcp",
+    "dev:broker": "tsx src/cli.ts broker",
+    "lint": "eslint .",
+    "start:mcp": "node dist/cli.js mcp",
+    "start:broker": "node dist/cli.js broker",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@kubernetes/client-node": "2.0.0",
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@simplewebauthn/server": "13.2.2",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.2",
+    "@types/node": "24.10.1",
+    "eslint": "9.39.2",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.53.1",
+    "vitest": "4.1.10"
+  },
+  "allowScripts": {
+    "esbuild@0.27.2": true
+  }
+}

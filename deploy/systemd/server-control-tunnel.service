@@ -1,0 +1,27 @@
+[Unit]
+Description=OpenAI Secure MCP Tunnel client
+After=network-online.target server-control-mcp.service
+Requires=server-control-mcp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=server-control-tunnel
+Group=server-control-tunnel
+ExecStart=/usr/local/libexec/server-control-mcp-tunnel
+LoadCredential=control-plane-api-key:/etc/server-control-mcp/control-plane-api-key
+Environment=HOME=/var/lib/server-control-tunnel
+StateDirectory=server-control-tunnel
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
