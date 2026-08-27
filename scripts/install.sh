@@ -145,6 +145,7 @@ ensure_env "$CONFIG_DIR/mcp.env" SCM_HOST 127.0.0.1
 ensure_env "$CONFIG_DIR/mcp.env" SCM_PORT 39090
 ensure_env "$CONFIG_DIR/mcp.env" SCM_NAMESPACE "$NAMESPACE"
 ensure_env "$CONFIG_DIR/mcp.env" SCM_RUNTIME_IMAGE "$RUNTIME_IMAGE"
+ensure_env "$CONFIG_DIR/mcp.env" SCM_DEFAULT_CPU 500m
 ensure_env "$CONFIG_DIR/mcp.env" SCM_ADMIN_SOCKET /run/server-control-mcp/admin.sock
 ensure_env "$CONFIG_DIR/mcp.env" SCM_TAILSCALE_NAMESPACE tailscale
 chmod 0640 "$CONFIG_DIR/broker.env" "$CONFIG_DIR/mcp.env"

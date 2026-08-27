@@ -34,6 +34,7 @@ Project containers run as root because build tools often require it, but they ar
 
 - No Linux capabilities, privilege escalation, host mounts, Docker socket, or Kubernetes token.
 - Runtime-default seccomp and per-container CPU/memory limits.
+- A `250m` CPU request and `500m` CPU limit per container by default; override `SCM_DEFAULT_CPU` when the host needs a different ceiling.
 - Persistent storage only at `/workspace`.
 - Default-deny ingress and egress rules that block the host, private networks, Kubernetes, and cloud metadata while permitting DNS and public Internet access.
 - Bounded command time, output, jobs, pods, storage, and service counts.
@@ -71,6 +72,8 @@ curl http://127.0.0.1:39090/healthz
 ```
 
 The installer builds the runtime image, imports it into k3s, applies namespace-scoped RBAC and quotas, creates a long-lived ServiceAccount kubeconfig, installs systemd units, and starts the broker and MCP endpoint.
+
+Project creation and startup wait for the workspace to become ready. `project_get` and `project_list` report `ready`, `starting`, `stopped`, or `error`; Kubernetes scheduling failures such as exhausted CPU quota are returned through MCP with their original reason.
 
 Log Tailscale in, expose the panel only to the tailnet, and then register the passkey at its final HTTPS origin:
 

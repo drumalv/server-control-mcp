@@ -26,6 +26,7 @@ function makeRuntime() {
     name: "Demo",
     createdAt: "",
     running: true,
+    status: "ready",
     services: 0,
     workspaceStorage: "1Gi",
   });

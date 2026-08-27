@@ -21,6 +21,8 @@ export interface ProjectSummary {
   name: string;
   createdAt: string;
   running: boolean;
+  status: "ready" | "starting" | "stopped" | "error";
+  error?: string;
   services: number;
   workspaceStorage: string;
 }
@@ -28,6 +30,8 @@ export interface ProjectSummary {
 export type ServiceExposure = "vpn" | "public";
 
 const TAILSCALE_HOSTNAME_PATTERN = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const WORKSPACE_READY_TIMEOUT_MS = 30_000;
+const WORKSPACE_READY_POLL_MS = 250;
 
 function apiCode(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
@@ -110,11 +114,12 @@ export class KubernetesRuntime {
         namespace: this.config.namespace,
         body: this.projectEgressPolicy(project),
       });
+      await this.waitForWorkspace(project);
     } catch (error) {
       await this.deleteProject(project).catch(() => undefined);
       throw error;
     }
-    return { id: project, name: input.name, createdAt, running: true, services: 0, workspaceStorage: storage };
+    return this.getProject(project);
   }
 
   async listProjects(): Promise<ProjectSummary[]> {
@@ -149,6 +154,7 @@ export class KubernetesRuntime {
         body,
       });
     }));
+    if (running) await this.waitForWorkspace(project);
     return this.getProject(project);
   }
 
@@ -515,11 +521,14 @@ export class KubernetesRuntime {
     if (!project) throw new Error("project metadata is incomplete");
     const deployment = await this.apps.readNamespacedDeployment({ name: resourceName(project, "workspace"), namespace: this.config.namespace });
     const services = await this.apps.listNamespacedDeployment({ namespace: this.config.namespace, labelSelector: `${PROJECT_LABEL}=${project},${COMPONENT_LABEL}=service` });
+    const workspace = this.workspaceState(deployment);
     return {
       id: project,
       name: map.data?.name ?? project,
       createdAt: map.data?.createdAt ?? "",
-      running: (deployment.spec?.replicas ?? 0) > 0,
+      running: workspace.status === "ready",
+      status: workspace.status,
+      ...(workspace.error ? { error: workspace.error } : {}),
       services: services.items.length,
       workspaceStorage: map.data?.storage ?? this.config.defaultStorage,
     };
@@ -527,9 +536,49 @@ export class KubernetesRuntime {
 
   private async workspacePod(project: string): Promise<string> {
     const pods = await this.core.listNamespacedPod({ namespace: this.config.namespace, labelSelector: `${PROJECT_LABEL}=${project},${COMPONENT_LABEL}=workspace` });
-    const pod = pods.items.find((item) => item.status?.phase === "Running" && item.metadata?.deletionTimestamp === undefined);
-    if (!pod?.metadata?.name) throw new Error("workspace is not running; start the project and wait for readiness");
+    const pod = pods.items.find((item) => item.status?.phase === "Running"
+      && item.status.conditions?.some((condition) => condition.type === "Ready" && condition.status === "True")
+      && item.metadata?.deletionTimestamp === undefined);
+    if (!pod?.metadata?.name) {
+      const deployment = await this.apps.readNamespacedDeployment({ name: resourceName(project, "workspace"), namespace: this.config.namespace });
+      const workspace = this.workspaceState(deployment);
+      if (workspace.status === "error") throw new Error(`workspace ${project} failed readiness: ${workspace.error}`);
+      if (workspace.status === "stopped") throw new Error(`workspace ${project} is stopped; start the project first`);
+      throw new Error(`workspace ${project} is starting; wait for readiness`);
+    }
     return pod.metadata.name;
+  }
+
+  private workspaceState(deployment: k8s.V1Deployment): { status: "ready" | "starting" | "stopped" | "error"; error?: string } {
+    const desired = deployment.spec?.replicas ?? 0;
+    if (desired === 0) return { status: "stopped" };
+    if ((deployment.status?.readyReplicas ?? 0) >= desired) return { status: "ready" };
+    const failure = deployment.status?.conditions?.find((condition) => condition.type === "ReplicaFailure" && condition.status === "True")
+      ?? deployment.status?.conditions?.find((condition) => condition.type === "Progressing" && condition.status === "False");
+    if (failure) {
+      const detail = [failure.reason, failure.message].filter(Boolean).join(": ");
+      return { status: "error", error: redactSecrets(detail).slice(0, 2000) || "Kubernetes could not create the workspace pod" };
+    }
+    return { status: "starting" };
+  }
+
+  private async waitForWorkspace(project: string): Promise<void> {
+    const deadline = Date.now() + WORKSPACE_READY_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const deployment = await this.apps.readNamespacedDeployment({ name: resourceName(project, "workspace"), namespace: this.config.namespace });
+      const observed = deployment.status?.observedGeneration ?? 0;
+      const generation = deployment.metadata?.generation ?? 0;
+      const workspace = this.workspaceState(deployment);
+      if (workspace.status === "ready") return;
+      if (observed >= generation && workspace.status === "error") {
+        throw new Error(`workspace ${project} failed readiness: ${workspace.error}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, WORKSPACE_READY_POLL_MS));
+    }
+    const deployment = await this.apps.readNamespacedDeployment({ name: resourceName(project, "workspace"), namespace: this.config.namespace });
+    const workspace = this.workspaceState(deployment);
+    const detail = workspace.error ? `: ${workspace.error}` : "";
+    throw new Error(`workspace ${project} did not become ready within ${WORKSPACE_READY_TIMEOUT_MS / 1000} seconds${detail}`);
   }
 
   private async execInPod(pod: string, command: string[], stdin: string | undefined, timeoutSeconds: number): Promise<ExecResult> {

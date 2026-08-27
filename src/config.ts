@@ -60,7 +60,7 @@ export function loadMcpConfig(): McpConfig {
     runtimeImage: process.env.SCM_RUNTIME_IMAGE ?? "ghcr.io/server-control-mcp/runtime:0.1.0",
     storageClass: process.env.SCM_STORAGE_CLASS ?? "local-path",
     defaultStorage: process.env.SCM_DEFAULT_STORAGE ?? "10Gi",
-    defaultCpu: process.env.SCM_DEFAULT_CPU ?? "2",
+    defaultCpu: process.env.SCM_DEFAULT_CPU ?? "500m",
     defaultMemory: process.env.SCM_DEFAULT_MEMORY ?? "4Gi",
     maxExecSeconds: integer("SCM_MAX_EXEC_SECONDS", 600),
     maxJobSeconds: integer("SCM_MAX_JOB_SECONDS", 3600),
