@@ -146,6 +146,7 @@ ensure_env "$CONFIG_DIR/mcp.env" SCM_PORT 39090
 ensure_env "$CONFIG_DIR/mcp.env" SCM_NAMESPACE "$NAMESPACE"
 ensure_env "$CONFIG_DIR/mcp.env" SCM_RUNTIME_IMAGE "$RUNTIME_IMAGE"
 ensure_env "$CONFIG_DIR/mcp.env" SCM_ADMIN_SOCKET /run/server-control-mcp/admin.sock
+ensure_env "$CONFIG_DIR/mcp.env" SCM_TAILSCALE_NAMESPACE tailscale
 chmod 0640 "$CONFIG_DIR/broker.env" "$CONFIG_DIR/mcp.env"
 chown root:server-control-mcp "$CONFIG_DIR/broker.env" "$CONFIG_DIR/mcp.env"
 
@@ -168,4 +169,5 @@ curl --fail --silent --show-error "http://127.0.0.1:39090/healthz" >/dev/null
 
 echo "Installed. MCP health: http://127.0.0.1:39090/healthz"
 echo "Approval panel: configure Tailscale HTTPS before enrolling the passkey"
+echo "Service publishing: configure the Tailscale Kubernetes Operator before publishing services"
 echo "One-time setup token: $CONFIG_DIR/setup-token"

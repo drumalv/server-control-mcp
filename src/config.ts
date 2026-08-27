@@ -13,8 +13,8 @@ export interface McpConfig {
   maxJobSeconds: number;
   outputLimitBytes: number;
   adminSocket: string;
+  tailscaleNamespace: string;
   kubeconfig?: string;
-  clusterIssuer?: string;
 }
 
 export interface BrokerConfig {
@@ -53,7 +53,6 @@ function requiredSecret(name: string, fileName: string): string {
 
 export function loadMcpConfig(): McpConfig {
   const kubeconfig = process.env.KUBECONFIG?.trim();
-  const clusterIssuer = process.env.SCM_CLUSTER_ISSUER?.trim();
   return {
     host: process.env.SCM_HOST ?? "127.0.0.1",
     port: integer("SCM_PORT", 39090, 1),
@@ -67,8 +66,8 @@ export function loadMcpConfig(): McpConfig {
     maxJobSeconds: integer("SCM_MAX_JOB_SECONDS", 3600),
     outputLimitBytes: integer("SCM_OUTPUT_LIMIT_BYTES", 1_048_576, 1024),
     adminSocket: process.env.SCM_ADMIN_SOCKET ?? "/run/server-control-mcp/admin.sock",
+    tailscaleNamespace: process.env.SCM_TAILSCALE_NAMESPACE ?? "tailscale",
     ...(kubeconfig ? { kubeconfig } : {}),
-    ...(clusterIssuer ? { clusterIssuer } : {}),
   };
 }
 

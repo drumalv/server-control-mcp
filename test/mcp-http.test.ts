@@ -29,6 +29,7 @@ describe("McpHttpServer", () => {
       maxJobSeconds: 10,
       outputLimitBytes: 4096,
       adminSocket: "/tmp/not-used.sock",
+      tailscaleNamespace: "tailscale",
     } satisfies McpConfig;
     const runtime = {
       health: () => Promise.resolve({ namespace: "test-runtime", reachable: true }),

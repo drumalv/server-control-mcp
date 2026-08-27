@@ -13,6 +13,7 @@ ChatGPT and tool arguments are untrusted. Command output, logs, files, websites,
 ## Controls
 
 - MCP listens on loopback and is reached through an outbound-only OpenAI tunnel.
+- Project services use Tailscale Ingress and default to tailnet-only access. Public Funnel exposure requires an explicit `exposure: "public"` tool argument and matching tailnet policy permission.
 - Namespace RoleBinding instead of cluster-admin credentials.
 - Non-privileged project pods with dropped capabilities, no host resources, no service-account token, seccomp, quotas, and restrictive network policies.
 - Workspace paths are relative, checked for traversal, and resolved with `realpath` inside the container before file operations.
@@ -24,6 +25,7 @@ ChatGPT and tool arguments are untrusted. Command output, logs, files, websites,
 ## Residual Risk
 
 - A malicious dependency can damage its own project files or exfiltrate project data over the public Internet.
+- A service intentionally published through Funnel is reachable by unauthenticated Internet clients unless the application implements its own authentication.
 - Kubernetes and container-runtime vulnerabilities may permit sandbox escape; keep the host and k3s patched.
 - A user can approve a destructive root command. The panel makes scope visible but cannot prove intent or reversibility.
 - Pattern-based redaction cannot recognize every secret format. Avoid commands that print credentials.

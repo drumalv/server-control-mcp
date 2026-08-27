@@ -157,15 +157,17 @@ export function createMcpServer(runtime: KubernetesRuntime, config: McpConfig): 
 
   server.registerTool("service_publish", {
     title: "Publish project service",
-    description: "Run a persistent project process behind a Kubernetes Service and optional HTTPS hostname.",
+    description: "Run a persistent project process behind a Tailscale HTTPS endpoint. Exposure defaults to VPN-only; public access must be explicitly requested and uses Tailscale Funnel.",
     inputSchema: {
       project: z.string(), name: z.string(), command: z.string().min(1).max(100_000),
-      port: z.number().int().min(1).max(65_535), hostname: z.string().optional(),
+      port: z.number().int().min(1).max(65_535),
+      exposure: z.enum(["vpn", "public"]).default("vpn"),
+      hostname: z.string().optional().describe("Optional short MagicDNS name; defaults to <project>-<service>."),
     },
     outputSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-  }, async ({ project, name, command, port, hostname }) => invoke(() => runtime.publishService({
-    project, name, command, port, ...(hostname ? { hostname } : {}),
+  }, async ({ project, name, command, port, exposure, hostname }) => invoke(() => runtime.publishService({
+    project, name, command, port, exposure, ...(hostname ? { hostname } : {}),
   })));
 
   server.registerTool("service_status", {

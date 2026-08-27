@@ -14,6 +14,7 @@ Include the affected commit, deployment configuration, reproduction steps, impac
 
 - Keep `/mcp` on loopback and use Secure MCP Tunnel.
 - Keep the approval panel private to Tailscale HTTPS and enroll the passkey only at that final origin.
+- Keep service exposure at its `vpn` default unless public Funnel access is intentional, and require application-level authentication for sensitive public services.
 - Never replace the scoped kubeconfig with `/etc/rancher/k3s/k3s.yaml`.
 - Review every root command literally before approving it.
 - Back up project volumes and the broker database before upgrades.

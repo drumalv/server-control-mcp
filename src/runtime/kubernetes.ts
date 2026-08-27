@@ -25,6 +25,10 @@ export interface ProjectSummary {
   workspaceStorage: string;
 }
 
+export type ServiceExposure = "vpn" | "public";
+
+const TAILSCALE_HOSTNAME_PATTERN = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
 function apiCode(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const direct = (error as { code?: unknown }).code;
@@ -288,9 +292,14 @@ export class KubernetesRuntime {
     return { jobId, stopped: true };
   }
 
-  async publishService(input: { project: string; name: string; command: string; port: number; hostname?: string }): Promise<Record<string, unknown>> {
+  async publishService(input: { project: string; name: string; command: string; port: number; exposure?: ServiceExposure; hostname?: string }): Promise<Record<string, unknown>> {
     const project = validateProjectId(input.project);
     const service = validateServiceName(input.name);
+    const exposure = input.exposure ?? "vpn";
+    const hostname = input.hostname ?? `${project}-${service}`;
+    if (!TAILSCALE_HOSTNAME_PATTERN.test(hostname)) {
+      throw new Error("hostname must be a lowercase Tailscale machine name (1-63 letters, numbers, or hyphens; no dots)");
+    }
     if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65_535) throw new Error("port must be between 1 and 65535");
     await this.getProject(project);
     const name = resourceName(project, service);
@@ -305,32 +314,30 @@ export class KubernetesRuntime {
       spec: {
         podSelector: { matchLabels: { [PROJECT_LABEL]: project, [COMPONENT_LABEL]: `service-${service}` } },
         policyTypes: ["Ingress"],
-        ingress: [{ _from: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } } }, { podSelector: { matchLabels: { [PROJECT_LABEL]: project } } }], ports: [{ protocol: "TCP", port: input.port }] }],
+        ingress: [{ _from: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": this.config.tailscaleNamespace } } }, { podSelector: { matchLabels: { [PROJECT_LABEL]: project } } }], ports: [{ protocol: "TCP", port: input.port }] }],
       },
     };
     await this.apps.createNamespacedDeployment({ namespace: this.config.namespace, body: deployment });
     try {
       await this.core.createNamespacedService({ namespace: this.config.namespace, body: serviceBody });
       await this.networking.createNamespacedNetworkPolicy({ namespace: this.config.namespace, body: policy });
-      if (input.hostname) await this.createIngress(project, service, input.hostname, input.port);
+      await this.createIngress(project, service, hostname, input.port, exposure);
     } catch (error) {
       await this.unpublishService(project, service).catch(() => undefined);
       throw error;
     }
-    return { project, service, port: input.port, hostname: input.hostname ?? null, status: "starting" };
+    return { project, service, port: input.port, exposure, hostname, url: null, status: "starting" };
   }
 
   async listServices(projectInput: string): Promise<Array<Record<string, unknown>>> {
     const project = validateProjectId(projectInput);
-    const deployments = await this.apps.listNamespacedDeployment({
-      namespace: this.config.namespace,
-      labelSelector: `${MANAGED_LABEL}=true,${PROJECT_LABEL}=${project},${COMPONENT_LABEL}=service`,
-    });
+    const selector = `${MANAGED_LABEL}=true,${PROJECT_LABEL}=${project},${COMPONENT_LABEL}=service`;
+    const [deployments, ingresses] = await Promise.all([
+      this.apps.listNamespacedDeployment({ namespace: this.config.namespace, labelSelector: selector }),
+      this.networking.listNamespacedIngress({ namespace: this.config.namespace, labelSelector: selector }),
+    ]);
     return deployments.items.map((item) => ({
-      name: item.metadata?.annotations?.["server-control-mcp.openai/service-name"] ?? item.metadata?.name,
-      ready: item.status?.readyReplicas ?? 0,
-      desired: item.spec?.replicas ?? 0,
-      image: item.spec?.template.spec?.containers[0]?.image,
+      ...this.serviceSummary(item, ingresses.items),
     }));
   }
 
@@ -460,23 +467,37 @@ export class KubernetesRuntime {
     };
   }
 
-  private async createIngress(project: string, service: string, hostname: string, port: number): Promise<void> {
-    if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(hostname)) {
-      throw new Error("hostname must be a valid lowercase DNS name");
-    }
+  private async createIngress(project: string, service: string, hostname: string, port: number, exposure: ServiceExposure): Promise<void> {
     const name = resourceName(project, service);
-    const annotations: Record<string, string> = {};
-    const spec: k8s.V1IngressSpec = {
-      rules: [{ host: hostname, http: { paths: [{ path: "/", pathType: "Prefix", backend: { service: { name, port: { number: port } } } }] } }],
+    const annotations: Record<string, string> = {
+      "server-control-mcp.openai/exposure": exposure,
+      ...(exposure === "public" ? { "tailscale.com/funnel": "true" } : {}),
     };
-    if (this.config.clusterIssuer) {
-      annotations["cert-manager.io/cluster-issuer"] = this.config.clusterIssuer;
-      spec.tls = [{ hosts: [hostname], secretName: `${name}-tls` }];
-    }
+    const spec: k8s.V1IngressSpec = {
+      ingressClassName: "tailscale",
+      rules: [{ http: { paths: [{ path: "/", pathType: "Prefix", backend: { service: { name, port: { number: port } } } }] } }],
+      tls: [{ hosts: [hostname] }],
+    };
     await this.networking.createNamespacedIngress({
       namespace: this.config.namespace,
       body: { metadata: { name, namespace: this.config.namespace, labels: projectLabels(project, "service"), annotations }, spec },
     });
+  }
+
+  private serviceSummary(deployment: k8s.V1Deployment, ingresses: k8s.V1Ingress[]): Record<string, unknown> {
+    const ingress = ingresses.find((item) => item.metadata?.name === deployment.metadata?.name);
+    const address = ingress?.status?.loadBalancer?.ingress?.[0]?.hostname ?? ingress?.status?.loadBalancer?.ingress?.[0]?.ip ?? null;
+    const exposure = ingress?.metadata?.annotations?.["server-control-mcp.openai/exposure"]
+      ?? (ingress?.metadata?.annotations?.["tailscale.com/funnel"] === "true" ? "public" : ingress ? "vpn" : "internal");
+    return {
+      name: deployment.metadata?.annotations?.["server-control-mcp.openai/service-name"] ?? deployment.metadata?.name,
+      ready: deployment.status?.readyReplicas ?? 0,
+      desired: deployment.spec?.replicas ?? 0,
+      image: deployment.spec?.template.spec?.containers[0]?.image,
+      exposure,
+      hostname: ingress?.spec?.tls?.[0]?.hosts?.[0] ?? null,
+      url: address ? `https://${address}` : null,
+    };
   }
 
   private async projectExists(project: string): Promise<boolean> {
