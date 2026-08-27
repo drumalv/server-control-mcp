@@ -6,15 +6,24 @@ It provides root access inside persistent Kubernetes sandboxes, project file ope
 
 ## Architecture
 
-```text
-ChatGPT -> OpenAI Secure MCP Tunnel -> 127.0.0.1:39090/mcp
-                                      |
-                                      +-> scoped k3s ServiceAccount -> project sandboxes
-                                      |                              -> Tailscale Operator -> tailnet/Funnel
-                                      |
-                                      +-> Unix socket -> root approval broker
-                                                           |
-Tailscale HTTPS -> passkey panel -> exact-command approval -+
+```mermaid
+flowchart LR
+    ChatGPT[ChatGPT] -->|outbound secure tunnel| Tunnel[OpenAI Secure MCP Tunnel]
+    Tunnel --> MCP[MCP endpoint<br/>127.0.0.1:39090]
+
+    subgraph Host[Linux host]
+        MCP -->|namespace-scoped credential| K3s[k3s API]
+        K3s --> Sandboxes[Isolated project sandboxes]
+        Sandboxes --> Services[Kubernetes Services]
+
+        MCP -->|group-protected Unix socket| Broker[Root approval broker]
+        Panel[Passkey approval panel] -->|exact command digest| Broker
+    end
+
+    Operator[Tailscale Kubernetes Operator] -.->|manages ingress proxies| Services
+    Tailnet[Tailnet clients] -->|private HTTPS| Operator
+    Internet[Public Internet] -->|explicit Funnel only| Operator
+    Approver[Human approver on tailnet] -->|Tailscale HTTPS| Panel
 ```
 
 The MCP process is an unprivileged systemd service. Its Kubernetes credential is bound to one namespace and cannot read secrets, other namespaces, or cluster administration APIs. The root broker is a different process and only accepts command requests over a group-protected Unix socket.
@@ -144,6 +153,23 @@ For local MCP inspection, provide a scoped kubeconfig and run `npm run dev:mcp`,
 - `exposure: "vpn"` is the default. The URL is reachable only from the tailnet and remains subject to Tailscale access controls.
 - `exposure: "public"` must be supplied explicitly. It adds `tailscale.com/funnel: "true"`, making the generated URL reachable from the Internet when Funnel is permitted by tailnet policy.
 - `hostname` is an optional short MagicDNS machine name, not a fully qualified domain. It defaults to `<project>-<service>`.
+
+```mermaid
+flowchart TD
+    Publish[service_publish] --> Mode{exposure}
+    Mode -->|omitted or vpn| Private[Private Tailscale Ingress]
+    Mode -->|public| Funnel[Tailscale Ingress<br/>funnel annotation]
+
+    Private --> Policy[Tailnet access policy]
+    Policy --> TailnetUsers[Authorized tailnet identities]
+    Funnel --> PublicUsers[Any Internet client]
+
+    TailnetUsers -->|HTTPS MagicDNS URL| Proxy[Tailscale ingress proxy]
+    PublicUsers -->|HTTPS Funnel URL| Proxy
+    Proxy --> NetworkPolicy[Service NetworkPolicy]
+    NetworkPolicy --> Service[Kubernetes Service]
+    Service --> Pod[Project service pod]
+```
 
 `service_status` reports the requested exposure and the final HTTPS URL after the Tailscale Operator populates the Ingress address. Publishing does not add application-level authentication; public applications must implement their own authorization where needed.
 
